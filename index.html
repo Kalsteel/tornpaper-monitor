@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Channel monitor</title>
+<style>
+:root{--ink:#201d1a;--paper:#efe7d6;--card:#fbf7ec;--line:#d6cbb4;--mut:#6a6154;--red:#a32018;--grn:#2c6e46;--blu:#28618f;--amb:#8a5a00}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 system-ui,"Segoe UI",Roboto,sans-serif}
+header{background:var(--ink);color:#f4ecda;padding:16px}header>div,main{max-width:1080px;margin:0 auto}
+header>div{display:flex;gap:12px;align-items:center;flex-wrap:wrap}h1{font:800 22px/1.1 Impact,"Arial Narrow",sans-serif;letter-spacing:.5px;margin:0;text-transform:uppercase;flex:1 1 200px}
+#st{font-size:14px;color:#cfc4ac;flex-basis:100%}button,select{font:600 15px system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:4px;border:0;cursor:pointer}
+button{background:var(--red);color:#fff}button.q{background:transparent;color:#f4ecda;border:1px solid #6b6357}button:disabled{opacity:.55}:focus-visible{outline:3px solid #e0a100;outline-offset:2px}
+main{padding:16px}h2{font-size:19px;margin:28px 0 4px}.note{color:var(--mut);font-size:14px;margin:0 0 10px;max-width:70ch}
+.kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line)}.kp div{background:var(--card);padding:12px 14px}.kp b{display:block;font-size:27px;line-height:1.15;font-variant-numeric:tabular-nums}.kp span{font-size:14px;color:var(--mut)}
+.tw{overflow-x:auto;background:var(--card);border:1px solid var(--line)}table{border-collapse:collapse;width:100%;font-size:15px}th,td{padding:9px 11px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}th{font-size:13px;color:var(--mut);white-space:nowrap}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}tr:last-child td{border-bottom:0}
+td.t{min-width:170px}td.t a{color:inherit;font-weight:600;text-decoration-color:var(--line)}img{width:44px;height:58px;object-fit:cover;display:block;background:var(--line)}
+.s{font-size:13px;font-weight:700;white-space:nowrap}.public{color:var(--grn)}.scheduled{color:var(--blu)}.private{color:var(--amb)}
+.empty{background:var(--card);border:1px dashed var(--line);padding:18px;color:var(--mut)}.err{background:#fff0ec;border-left:4px solid var(--red);padding:12px 14px;margin:14px 0}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:20px}.b{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;font-size:15px;margin:9px 0}.b i{grid-column:1/-1;height:7px;background:var(--line);display:block}.b i u{display:block;height:100%;background:var(--red)}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}select{border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:500;padding:0 10px}td{white-space:normal}td select{min-height:36px;font-size:14px}
+</style></head><body>
+<header><div><h1 id="nm">Channel monitor</h1><button id="go">Connect YouTube</button><button id="out" class="q" hidden>Sign out</button><div id="st" role="status">Not connected yet.</div></div></header>
+<main id="m"></main>
+<script>
+const CLIENT_ID='31669915422-hd89mo2mibbgcoqkodt37barp7fa3b7b.apps.googleusercontent.com';
+const SCOPE='https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly';
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ls={g(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},s(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}},r(k){try{localStorage.removeItem(k)}catch{}}};
+const nf=n=>n==null||isNaN(n)?'–':Math.round(n).toLocaleString(),pc=n=>n==null||isNaN(n)?'–':Math.round(n)+'%',d1=n=>n==null||!isFinite(n)?'–':n.toFixed(1);
+const TOP=['Creepy','True crime','UFO','Vanished','Heist and escape','Strange history'],topicPick=ls.g('tpm_topics',{});
+let tok=null,tokEnd=0,tc=null,busy=false,D=ls.g('tpm_data',null),sort=ls.g('tpm_sort','d7');
+function guess(v){const s=(v.title+' '+(v.tags||[]).join(' ')).toLowerCase();for(const [t,r] of [['UFO',/\bufos?\b|alien|area 51|roswell/],['Heist and escape',/heist|hijack|escape|robbery|stolen|cooper/],['Vanished',/disappear|vanish|missing|mh370|bermuda|flight 19|loch ness/],['Creepy',/haunt|creepy|watcher|dyatlov|attic|poltergeist|cabin|ghost/],['True crime',/murder|killer|unsolved crime|true crime|crime|assassin|homicide/]])if(r.test(s))return t;return 'Strange history'}
+const topic=v=>topicPick[v.id]||guess(v);
+async function api(u,p){const r=await fetch(u+'?'+new URLSearchParams(p),{headers:{Authorization:'Bearer '+tok}});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error?.message||('Error '+r.status));e.code=r.status;throw e}return j}
+const Y=(m,p)=>api('https://www.googleapis.com/youtube/v3/'+m,p);
+const iso=d=>d.toISOString().slice(0,10);
+async function A(p){const j=await api('https://youtubeanalytics.googleapis.com/v2/reports',{ids:'channel==MINE',endDate:iso(new Date()),...p});const h=(j.columnHeaders||[]).map(c=>c.name);return(j.rows||[]).map(r=>Object.fromEntries(r.map((x,i)=>[h[i],x])))}
+async function soft(f,w,warn){try{return await f()}catch(e){if(e.code===401)throw e;warn.push(w+': '+e.message);return[]}}
+async function load(){
+ if(busy)return;busy=true;$('#go').disabled=true;$('#st').textContent='Reading YouTube…';const warn=[];
+ try{
+  const c=(await Y('channels',{part:'snippet,statistics,contentDetails',mine:true})).items?.[0];if(!c)throw new Error('No YouTube channel on the account you picked. Press Refresh and choose the channel itself.');
+  const ids=[];let pt='';do{const p={part:'contentDetails',playlistId:c.contentDetails.relatedPlaylists.uploads,maxResults:50};if(pt)p.pageToken=pt;const j=await Y('playlistItems',p);ids.push(...j.items.map(i=>i.contentDetails.videoId));pt=j.nextPageToken}while(pt);
+  const vs=[];for(let i=0;i<ids.length;i+=50){const j=await Y('videos',{part:'snippet,status,statistics',id:ids.slice(i,i+50).join(',')});vs.push(...j.items)}
+  const start=c.snippet.publishedAt.slice(0,10);
+  const V=vs.map(v=>({id:v.id,title:v.snippet.title,tags:v.snippet.tags||[],img:(v.snippet.thumbnails.medium||v.snippet.thumbnails.default||{}).url,status:v.status.privacyStatus==='private'?(v.status.publishAt?'scheduled':'private'):v.status.privacyStatus,when:v.status.publishAt||(v.status.privacyStatus==='private'?null:v.snippet.publishedAt),views:+(v.statistics?.viewCount||0),likes:+(v.statistics?.likeCount||0),comments:+(v.statistics?.commentCount||0)}));
+  const per=await soft(()=>A({startDate:start,dimensions:'video',metrics:'views,estimatedMinutesWatched,averageViewPercentage,subscribersGained',sort:'-views',maxResults:200}),'Watch numbers',warn);
+  const by=Object.fromEntries(per.map(r=>[r.video,r]));V.forEach(v=>{const r=by[v.id];if(r){v.pct=r.averageViewPercentage;v.subs=r.subscribersGained;v.min=r.estimatedMinutesWatched;v.av=r.views}});
+  const pub=V.filter(v=>v.status==='public');
+  for(let i=0;i<pub.length;i+=4)await Promise.all(pub.slice(i,i+4).map(async v=>{const s=v.when.slice(0,10),rows=await soft(()=>A({startDate:s,dimensions:'day',metrics:'views',filters:'video=='+v.id,sort:'day'}),'Daily views',warn);const age=(Date.now()-new Date(v.when))/864e5,last=rows.length?rows[rows.length-1].day:null;for(const n of[1,7,28]){const end=iso(new Date(+new Date(s)+(n-1)*864e5));v['d'+n]=age>=n&&last&&last>=end?rows.filter(r=>r.day<=end).reduce((a,r)=>a+r.views,0):null}}));
+  const has=pub.length>0;
+  const tot=has?(await soft(()=>A({startDate:start,metrics:'views,estimatedMinutesWatched,subscribersGained,subscribersLost'}),'Totals',warn))[0]:null;
+  const ages=has?await soft(()=>A({startDate:start,dimensions:'ageGroup',metrics:'viewerPercentage',sort:'ageGroup'}),'Ages',warn):[];
+  const ctry=has?await soft(()=>A({startDate:start,dimensions:'country',metrics:'views',sort:'-views',maxResults:8}),'Countries',warn):[];
+  const src=has?await soft(()=>A({startDate:start,dimensions:'insightTrafficSourceType',metrics:'views',sort:'-views'}),'Where viewers come from',warn):[];
+  D={at:Date.now(),name:c.snippet.title,subs:+c.statistics.subscriberCount||0,views:+c.statistics.viewCount||0,V,tot,ages,ctry,src,warn:[...new Set(warn)]};ls.s('tpm_data',D);draw();
+ }catch(e){if(e.code===401){tok=null;$('#go').textContent='Refresh'}draw(e.code===401?'Your sign-in ran out. Press Refresh.':e.message)}
+ finally{busy=false;$('#go').disabled=false;head()}
+}
+function head(){$('#nm').textContent=D?.name||'Channel monitor';$('#go').textContent=D?'Refresh':'Connect YouTube';$('#out').hidden=!D;$('#st').textContent=D?'Last updated '+new Date(D.at).toLocaleString([],{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+(tok?'. Updates every 10 minutes while this page is open.':'. Press Refresh for the newest numbers.'):'Not connected yet.'}
+const dt=s=>s?new Date(s).toLocaleString([],{weekday:'short',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}):'No date set';
+const kp=a=>'<div class="kp">'+a.map(([l,v])=>`<div><span>${l}</span><b>${v}</b></div>`).join('')+'</div>';
+const bars=(t,rows,k,v,f,nm)=>{const mx=Math.max(1,...rows.map(r=>r[v]));return `<div><h2>${t}</h2>${rows.length?rows.map(r=>`<div class="b"><span>${esc(nm(r[k]))}</span><b>${f(r[v])}</b><i><u style="width:${Math.max(2,r[v]/mx*100)}%"></u></i></div>`).join(''):'<p class="empty">Not enough viewers yet.</p>'}</div>`};
+const SRC={SHORTS:'Shorts feed',YT_SEARCH:'YouTube search',SUBSCRIBER:'Home and subscriptions',YT_CHANNEL:'Your channel page',EXT_URL:'Other websites and apps',RELATED_VIDEO:'Suggested videos',YT_OTHER_PAGE:'Other YouTube pages',NO_LINK_OTHER:'Direct or unknown',PLAYLIST:'Playlists',NOTIFICATION:'Notifications',HASHTAGS:'Hashtags',SOUND_PAGE:'Sound pages'};
+let rn;try{rn=new Intl.DisplayNames(['en'],{type:'region'})}catch{}
+const cn=c=>{try{return rn.of(c)}catch{return c}};
+function draw(err){
+ const m=$('#m');let h=err?`<div class="err" role="alert">${esc(err)}</div>`:'';
+ if(!D){m.innerHTML=h+`<h2>See your channel in one place</h2><p class="note">Press Connect YouTube, sign in with the channel's email and allow it to view your channel. This page can only look. It can't change, post or delete anything. Your numbers stay in this browser.</p>`;return}
+ const now=Date.now(),V=D.V,up=V.filter(v=>v.status==='scheduled').sort((a,b)=>new Date(a.when)-new Date(b.when)),pub=V.filter(v=>v.status==='public'),priv=V.filter(v=>v.status==='private'||v.status==='unlisted');
+ h+=kp([['Followers',nf(D.subs)],['Total views',nf(D.views)],['Hours watched',D.tot?nf(D.tot.estimatedMinutesWatched/60):'–'],['Public',pub.length],['Scheduled',up.length],['Drafts or private',priv.length]]);
+ if(D.warn?.length)h+=`<div class="err">Some numbers didn't load. ${D.warn.map(esc).join('. ')}</div>`;
+ h+='<h2>Going out next</h2>'+(up.length?`<div class="tw"><table><tbody>${up.slice(0,5).map(v=>`<tr><td><img src="${esc(v.img)}" alt="" loading="lazy"></td><td class="t"><a href="https://studio.youtube.com/video/${esc(v.id)}/edit" target="_blank" rel="noopener">${esc(v.title)}</a></td><td>${dt(v.when)}${new Date(v.when)<now?' (should be live, press Refresh)':''}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">Nothing is scheduled.</p>');
+ h+='<h2>What is winning</h2><p class="note">Videos are compared at the same age, so an old video doesn\'t win just for being old. A dash means it hasn\'t reached that age, or YouTube hasn\'t counted it yet. YouTube is usually 2 to 3 days behind on these.</p>';
+ if(!pub.length)h+=`<p class="empty">Nothing is public yet.${up[0]?' Results start after '+dt(up[0].when)+'.':''}</p>`;
+ else{
+  const S={d1:'Views after 1 day',d7:'Views after 7 days',d28:'Views after 28 days',views:'Views so far',pct:'Average watched',fk:'New followers per 1,000 views'};pub.forEach(v=>v.fk=v.av?v.subs/v.av*1000:null);
+  h+=`<div class="bar"><label for="so">Rank by</label><select id="so">${Object.entries(S).map(([k,l])=>`<option value="${k}"${k===sort?' selected':''}>${l}</option>`).join('')}</select></div><div class="tw"><table><thead><tr><th>Video</th><th>Topic</th><th class="n">1 day</th><th class="n">7 days</th><th class="n">28 days</th><th class="n">So far</th><th class="n">Watched</th><th class="n">Likes</th><th class="n">Comments</th><th class="n">Followers</th><th class="n">Per 1,000</th></tr></thead><tbody>${[...pub].sort((a,b)=>(b[sort]??-1)-(a[sort]??-1)).map(v=>`<tr><td class="t"><a href="https://youtube.com/shorts/${esc(v.id)}" target="_blank" rel="noopener">${esc(v.title)}</a></td><td><select data-t="${esc(v.id)}" aria-label="Topic for ${esc(v.title)}">${TOP.map(t=>`<option${t===topic(v)?' selected':''}>${t}</option>`).join('')}</select></td><td class="n">${nf(v.d1)}</td><td class="n">${nf(v.d7)}</td><td class="n">${nf(v.d28)}</td><td class="n">${nf(v.views)}</td><td class="n">${pc(v.pct)}</td><td class="n">${nf(v.likes)}</td><td class="n">${nf(v.comments)}</td><td class="n">${nf(v.subs)}</td><td class="n">${d1(v.fk)}</td></tr>`).join('')}</tbody></table></div>`;
+  const T=TOP.map(t=>{const a=pub.filter(v=>topic(v)===t),s=a.filter(v=>v.d7!=null),q=a.filter(v=>v.pct!=null),av=a.reduce((x,v)=>x+(v.av||0),0);return{t,n:a.length,s:s.length,d7:s.length?s.reduce((x,v)=>x+v.d7,0)/s.length:null,pct:q.length?q.reduce((x,v)=>x+v.pct,0)/q.length:null,fk:av?a.reduce((x,v)=>x+(v.subs||0),0)/av*1000:null}}).filter(x=>x.n).sort((a,b)=>(b.d7??-1)-(a.d7??-1));
+  h+=`<h2>Topics</h2><p class="note">The topic is my best guess from the title and tags. Change it above if it's wrong. Don't trust a topic until it has at least 3 videos.</p><div class="tw"><table><thead><tr><th>Topic</th><th class="n">Videos</th><th class="n">Average 7-day views</th><th class="n">Average watched</th><th class="n">Followers per 1,000</th></tr></thead><tbody>${T.map(x=>`<tr><td><b>${x.t}</b></td><td class="n">${x.n}</td><td class="n">${nf(x.d7)}</td><td class="n">${pc(x.pct)}</td><td class="n">${d1(x.fk)}</td></tr>`).join('')}</tbody></table></div>`;
+  h+='<div class="g">'+bars('Where viewers come from',D.src.slice(0,7),'insightTrafficSourceType','views',nf,k=>SRC[k]||k.toLowerCase().replace(/_/g,' '))+bars('Countries',D.ctry,'country','views',nf,cn)+bars('Ages',D.ages,'ageGroup','viewerPercentage',pc,k=>k.replace('age',''))+'</div>';
+ }
+ h+=`<h2>Every video</h2><div class="tw"><table><thead><tr><th>Cover</th><th>Title</th><th>Status</th><th>Date</th><th class="n">Views</th></tr></thead><tbody>${[...up,...pub.sort((a,b)=>new Date(b.when)-new Date(a.when)),...priv].map(v=>`<tr><td><img src="${esc(v.img)}" alt="" loading="lazy"></td><td class="t"><a href="https://studio.youtube.com/video/${esc(v.id)}/edit" target="_blank" rel="noopener">${esc(v.title)}</a></td><td><span class="s ${v.status}">${{public:'Public',scheduled:'Scheduled',private:'Draft or private',unlisted:'Unlisted'}[v.status]}</span></td><td>${dt(v.when)}</td><td class="n">${v.status==='public'?nf(v.views):'–'}</td></tr>`).join('')}</tbody></table></div>`;
+ m.innerHTML=h;const so=$('#so');if(so)so.onchange=()=>{sort=so.value;ls.s('tpm_sort',sort);draw()};
+ document.querySelectorAll('[data-t]').forEach(s=>s.onchange=()=>{topicPick[s.dataset.t]=s.value;ls.s('tpm_topics',topicPick);draw()});
+}
+function gis(){return new Promise((ok,no)=>{if(window.google?.accounts?.oauth2)return ok();const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.onload=ok;s.onerror=()=>no(new Error("Google's sign-in didn't load. Check your internet or ad blocker."));document.head.append(s)})}
+const ready=gis().then(()=>{tc=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPE,callback:r=>{if(r.error){draw('Google said: '+(r.error_description||r.error));return}const need=SCOPE.split(' ');if(!google.accounts.oauth2.hasGrantedAllScopes(r,...need)){draw('Please check both boxes on the Google screen, or the numbers can\'t load.');return}tok=r.access_token;tokEnd=Date.now()+(+r.expires_in-60)*1000;load()},error_callback:e=>draw(e.type==='popup_failed_to_open'?'Your browser blocked the sign-in window. Allow pop-ups for this page and try again.':e.type==='popup_closed'?'The sign-in window was closed before it finished.':'Sign-in did not finish.')})}).catch(e=>draw(e.message));
+$('#go').onclick=()=>{if(tok&&Date.now()<tokEnd)return load();if(!tc)return draw('Still loading Google sign-in. Try again in a few seconds.');tc.requestAccessToken({prompt:D?'':'consent'})};
+$('#out').onclick=()=>{if(tok)try{google.accounts.oauth2.revoke(tok,()=>{})}catch{}tok=null;D=null;ls.r('tpm_data');draw();head()};
+setInterval(()=>{if(tok&&Date.now()<tokEnd&&!document.hidden)load();else if(tok&&Date.now()>=tokEnd){tok=null;head()}},6e5);
+draw();head();
+</script></body></html>
